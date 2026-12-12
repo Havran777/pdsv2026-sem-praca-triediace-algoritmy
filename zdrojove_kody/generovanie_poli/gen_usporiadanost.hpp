@@ -1,134 +1,168 @@
+/**
+ * @file gen_usporiadanost.hpp
+ * @brief Modul na generovanie vstupných polí s exaktnou mierou usporiadanosti M_inv (Séria A).
+ *
+ * Matematický model:
+ *   Nech I označuje počet inverzií v poli dĺžky n, t. j. počet dvojíc indexov (i, j),
+ *   pre ktoré platí i < j a zároveň pole[i] > pole[j].
+ *   Maximálny počet inverzií je I_max = n * (n - 1) / 2 (pri zostupne zoradenom poli).
+ *   Normalizovaná miera usporiadanosti je definovaná vzťahom:
+ *       M_inv = 1 - I / I_max   =>   I = round((1 - M_inv) * I_max).
+ *
+ * Algoritmus generovania (O(n log n)):
+ *   1. Cieľový počet inverzií I sa náhodne rozloží do Lehmerovho inverzného vektora
+ *      L[0 .. n-1], kde L[i] in <0; n - 1 - i> určuje, koľko menších prvkov sa
+ *      bude nachádzať napravo od pozície i.
+ *   2. Pomocou Fenwickovho stromu (Binary Indexed Tree) sa v čase O(n log n)
+ *      rekonštruuje výsledná permutácia množiny {0, 1, ..., n - 1}.
+ *   3. Každé vygenerované pole v testovacej sade (K = 10) má na jednotku presný
+ *      počet inverzií I a nulovú duplicitu (D = 0,00), no odlišnú vnútornú štruktúru.
+ */
+
 #pragma once
-#include <vector>
-#include <random>
-#include <cstdint>
-#include <cmath>
+
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <numeric>
+#include <random>
+#include <vector>
 
 namespace gen_usp {
 
-// Fenwickov strom (Binary Indexed Tree) inicializovany na 1 pre O(log n) vyber k-teho volneho prvku
-class FenwickTree {
-    int n;
-    std::vector<int> bit;
+/**
+ * @brief Fenwickov strom (Binary Indexed Tree) pre operácie nad množinou dostupných kľúčov
+ *        v čase O(log n) — výber k-teho voľného prvku a výpočet počtu inverzií.
+ */
+class FenwickovStrom {
+private:
+    int n_;
+    std::vector<int> strom_;
+
 public:
-    explicit FenwickTree(int n) : n(n), bit(n + 1, 0) {
-        for (int i = 1; i <= n; ++i) {
-            bit[i] += 1;
-            int j = i + (i & -i);
-            if (j <= n) bit[j] += bit[i];
+    /// Inicializuje strom v čase O(n), kde každý z n prvkov je na začiatku dostupný (hodnota 1).
+    explicit FenwickovStrom(int n) : n_(n), strom_(n + 1, 0) {
+        for (int i = 1; i <= n_; ++i) {
+            strom_[i] += 1;
+            int rodic = i + (i & -i);
+            if (rodic <= n_) {
+                strom_[rodic] += strom_[i];
+            }
         }
     }
 
-    void add(int idx, int delta) {
-        for (++idx; idx <= n; idx += idx & -idx) {
-            bit[idx] += delta;
+    /// Odstráni prvok na 0-indexovanej pozícii `idx_0` z množiny voľných prvkov v čase O(log n).
+    void odstran_prvok(int idx_0) {
+        for (int idx = idx_0 + 1; idx <= n_; idx += (idx & -idx)) {
+            strom_[idx] -= 1;
         }
     }
 
-    // Najde 0-based index k-teho dostupneho prvku (k je 0-based)
-    int find_kth(int k) const {
+    /// Nájde 0-indexovaný k-ty dostupný prvok (binárne vyhľadávanie nad prefixovými súčtami).
+    int najdi_kty_volny(int k) const {
         int idx = 0;
-        int target = k + 1;
-        int step = 1;
-        while ((step << 1) <= n) step <<= 1;
+        int ciel = k + 1;
+        int krok = 1;
+        while ((krok << 1) <= n_) {
+            krok <<= 1;
+        }
 
-        for (; step > 0; step >>= 1) {
-            if (idx + step <= n && bit[idx + step] < target) {
-                target -= bit[idx + step];
-                idx += step;
+        for (; krok > 0; krok >>= 1) {
+            int dalsi = idx + krok;
+            if (dalsi <= n_ && strom_[dalsi] < ciel) {
+                ciel -= strom_[dalsi];
+                idx = dalsi;
             }
         }
         return idx;
     }
 };
 
-// Pomocna funkcia na verifikaciu exaktneho poctu inverzii v case O(n log n)
+/**
+ * @brief Overovacia funkcia na výpočet presného počtu inverzií v poli v čase O(n log n).
+ *        Predpokladá kľúče v rozsahu <0; n - 1>.
+ */
 inline uint64_t spocitaj_inverzie(const std::vector<int32_t>& pole) {
-    int n = static_cast<int>(pole.size());
-    std::vector<int> bit(n + 1, 0);
-    uint64_t inv = 0;
+    const int n = static_cast<int>(pole.size());
+    if (n <= 1) return 0;
+
+    std::vector<uint32_t> bit(n + 1, 0);
+    uint64_t inverzie = 0;
 
     for (int i = n - 1; i >= 0; --i) {
-        // Spocita prvky mensie nez pole[i], ktore uz boli spracovane napravo
-        for (int idx = pole[i] - 1; idx > 0; idx -= idx & -idx) {
-            inv += static_cast<uint64_t>(bit[idx]);
+        int hodnota = static_cast<int>(pole[i]);
+        for (int idx = hodnota; idx > 0; idx -= (idx & -idx)) {
+            inverzie += static_cast<uint64_t>(bit[idx]);
         }
-        // Zaznamena vyskyt prvku pole[i] (hodnoty su v rozsahu 1..n)
-        for (int idx = pole[i]; idx <= n; idx += idx & -idx) {
+        for (int idx = hodnota + 1; idx <= n; idx += (idx & -idx)) {
             bit[idx] += 1;
         }
     }
-    return inv;
+    return inverzie;
 }
 
-// Vygeneruje 1 pole velkosti n s EXAKTNYM poctom inverzii podla M_inv a D = 0
-inline std::vector<int32_t> generuj_jedno_pole(int n, double m_inv, std::mt19937& rng) {
+/**
+ * @brief Vygeneruje jedno pole dĺžky `n` s exaktnou mierou usporiadanosti `m_inv` in <0; 1>.
+ *        Výsledné prvky sú permutáciou čísel {0, 1, ..., n - 1}.
+ */
+inline std::vector<int32_t> generuj_pole(size_t n, double m_inv, std::mt19937_64& rng) {
     std::vector<int32_t> pole(n);
+    if (n == 0) return pole;
+    if (n == 1) {
+        pole[0] = 0;
+        return pole;
+    }
 
-    // Deterministicke okraje: existuje prave 1 permutacia mnoziny {1, ..., n}
+    // Deterministické okraje: M_inv = 1.00 (vzostupné) a M_inv = 0.00 (zostupné)
     if (m_inv >= 1.0 - 1e-9) {
-        std::iota(pole.begin(), pole.end(), 1);
+        std::iota(pole.begin(), pole.end(), 0);
         return pole;
     }
     if (m_inv <= 1e-9) {
-        for (int i = 0; i < n; ++i) pole[i] = n - i;
+        for (size_t i = 0; i < n; ++i) {
+            pole[i] = static_cast<int32_t>(n - 1 - i);
+        }
         return pole;
     }
 
-    uint64_t max_inv = static_cast<uint64_t>(n) * static_cast<uint64_t>(n - 1) / 2;
-    uint64_t target_inv = static_cast<uint64_t>(std::llround((1.0 - m_inv) * static_cast<double>(max_inv)));
-
-    // Lehmerov inverzny vektor: inv_vec[i] v rozsahu <0, n - 1 - i>
-    std::vector<int> inv_vec(n, 0);
-    std::vector<int> poradie(n - 1);
-    std::iota(poradie.begin(), poradie.end(), 0);
-    std::shuffle(poradie.begin(), poradie.end(), rng);
-
-    // 1. Nahodna distribucia rozpoctu inverzii medzi nahodne pozicie
-    for (int idx : poradie) {
-        if (target_inv == 0) break;
-        uint64_t max_kapacita = static_cast<uint64_t>(n - 1 - idx);
-        uint64_t horna_hranica = std::min(target_inv, max_kapacita);
-
-        std::uniform_int_distribution<uint64_t> dist(0, horna_hranica);
-        uint64_t pridaj = dist(rng);
-        inv_vec[idx] = static_cast<int>(pridaj);
-        target_inv -= pridaj;
+    const uint64_t max_inverzii = (static_cast<uint64_t>(n) * (n - 1)) / 2;
+    uint64_t cielove_inverzie = static_cast<uint64_t>(
+        std::llround((1.0 - m_inv) * static_cast<double>(max_inverzii))
+    );
+    if (cielove_inverzie > max_inverzii) {
+        cielove_inverzie = max_inverzii;
     }
 
-    // 2. Doplnenie zvysneho rozpoctu tak, aby bol vysledny sucet EXAKTNY
-    if (target_inv > 0) {
-        std::shuffle(poradie.begin(), poradie.end(), rng);
-        for (int idx : poradie) {
-            if (target_inv == 0) break;
-            uint64_t volne = static_cast<uint64_t>(n - 1 - idx - inv_vec[idx]);
-            uint64_t pridaj = std::min(target_inv, volne);
-            inv_vec[idx] += static_cast<int>(pridaj);
-            target_inv -= pridaj;
-        }
+    // Krok 1: Zostavenie náhodného Lehmerovho kódu L[0 .. n-1] so súčtom rovným `cielove_inverzie`
+    std::vector<int> lehmer(n, 0);
+    uint64_t zostava_inverzii = cielove_inverzie;
+
+    for (size_t i = 0; i < n; ++i) {
+        uint64_t zvysne_prvky = n - 1 - i;
+        uint64_t max_inverzii_zvysku = (zvysne_prvky * (zvysne_prvky - 1)) / 2;
+
+        // Spodná hranica zaručí, že zvyšné pozície dokážu doplniť potrebný počet inverzií
+        uint64_t min_L = (zostava_inverzii > max_inverzii_zvysku)
+                             ? (zostava_inverzii - max_inverzii_zvysku)
+                             : 0;
+        uint64_t max_L = std::min(zvysne_prvky, zostava_inverzii);
+
+        std::uniform_int_distribution<uint64_t> dist(min_L, max_L);
+        uint64_t zvolene_L = dist(rng);
+
+        lehmer[i] = static_cast<int>(zvolene_L);
+        zostava_inverzii -= zvolene_L;
     }
 
-    // 3. Rekonstrukcia permutacie z Lehmerovho kodu v case O(n log n)
-    FenwickTree ft(n);
-    for (int i = 0; i < n; ++i) {
-        int pos = ft.find_kth(inv_vec[i]);
-        pole[i] = pos + 1;
-        ft.add(pos, -1);
+    // Krok 2: Rekonštrukcia permutácie z Lehmerovho kódu v čase O(n log n)
+    FenwickovStrom fw(static_cast<int>(n));
+    for (size_t i = 0; i < n; ++i) {
+        int hodnota = fw.najdi_kty_volny(lehmer[i]);
+        pole[i] = static_cast<int32_t>(hodnota);
+        fw.odstran_prvok(hodnota);
     }
 
     return pole;
-}
-
-// Vygeneruje davku K poli pre dane n a M_inv
-inline std::vector<std::vector<int32_t>> generuj_davku(int pocet_poli, int n, double m_inv, std::mt19937& rng) {
-    std::vector<std::vector<int32_t>> davka;
-    davka.reserve(pocet_poli);
-    for (int k = 0; k < pocet_poli; ++k) {
-        davka.push_back(generuj_jedno_pole(n, m_inv, rng));
-    }
-    return davka;
 }
 
 } // namespace gen_usp
