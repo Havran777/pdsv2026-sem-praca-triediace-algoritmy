@@ -1,0 +1,31 @@
+﻿# Vygenerované testovacie polia (~9,33 GB .bin + ~1,75 GB .txt - reprodukovateľné cez seed 20261211)
+vystupy/polia/
+
+# Skompilované programy
+*.exe
+*.o
+*.obj
+
+# Pomocné súbory LaTeXu (finálne .pdf ostáva v Gite)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.glg
+*.glo
+*.gls
+*.idx
+*.ilg
+*.ind
+*.ist
+*.log
+*.lof
+*.lot
+*.lol
+*.loa
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
